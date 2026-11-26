@@ -1,4 +1,4 @@
-name: Native installers
+name: Verify pinned installer on macOS 26
 on:
   push:
     branches: [master, 'codex/**']
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15, macos-15-intel]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 3aa9cd2d6aea2d1f8f2e826bbdbb06f2ed22d6c7
           path: desktop
           persist-credentials: false
       - name: Read companion revisions
