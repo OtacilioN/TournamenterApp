@@ -78,7 +78,8 @@ function initialize() {
       const choices = {
         logo: { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg'] }] },
         archive: { properties: ['openFile'], filters: [{ name: 'npm package', extensions: ['tgz'] }] },
-        database: { properties: ['openDirectory', 'createDirectory'] }
+        database: { properties: ['openDirectory', 'createDirectory'] },
+        databaseFile: { properties: ['openFile'], filters: [{ name: 'Tournament database', extensions: ['db'] }] }
       }
       if (!Object.hasOwn(choices, kind)) throw new Error('Invalid selection.')
       const opts = choices[kind]

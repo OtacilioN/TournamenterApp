@@ -25,7 +25,8 @@ try {
   execFileSync(process.execPath, [cli, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
     cwd: target, stdio: 'inherit'
   })
-  fs.cpSync(npm, path.join(stage, 'npm'), { recursive: true, dereference: true })
+  // npm's internal executable links must still resolve after installing on another machine.
+  fs.cpSync(npm, path.join(stage, 'npm'), { recursive: true, verbatimSymlinks: true })
   // Replace previous runtime trees, including plugins packaged by older versions.
   const previous = path.join(stage, 'previous')
   if (fs.existsSync(destination)) fs.renameSync(destination, previous)

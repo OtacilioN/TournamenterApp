@@ -11,4 +11,5 @@ trap cleanup EXIT
 hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mountpoint"
 ditto "$mountpoint/Tournamenter.app" "$scratch/Tournamenter.app"
 hdiutil detach "$mountpoint"
+codesign --verify --deep --strict "$scratch/Tournamenter.app"
 node scripts/smoke.mjs "$scratch/Tournamenter.app/Contents/MacOS/Tournamenter"

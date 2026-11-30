@@ -6,10 +6,26 @@ const { portNumber } = require('./profiles.cjs')
 
 function canonicalPath(input) {
   const resolved = path.resolve(input)
-  const existing = fs.existsSync(resolved)
-    ? fs.realpathSync(resolved)
-    : path.join(canonicalPath(path.dirname(resolved)), path.basename(resolved))
-  return process.platform === 'win32' ? existing.toLowerCase() : existing
+  const parent = path.dirname(resolved)
+  return parent === resolved || fs.existsSync(resolved)
+    ? fs.realpathSync.native(resolved)
+    : path.join(canonicalPath(parent), path.basename(resolved))
+}
+
+function eventDatabase(location, uid) {
+  if (!path.isAbsolute(location)) throw new Error('Choose an absolute database path.')
+  if (/\.db$/i.test(location) && !fs.statSync(location, { throwIfNoEntry: false })?.isDirectory()) return location
+  if (typeof uid !== 'string' || path.isAbsolute(uid) || uid.split(/[/\\]/).includes('..')) {
+    throw new Error('Choose the full .db file path for this event identifier.')
+  }
+  return path.join(location, uid + '.db')
+}
+
+function sameDatabase(first, second) {
+  if (first === second || (process.platform === 'win32' && first.toLowerCase() === second.toLowerCase())) return true
+  const stat = file => fs.statSync(file, { throwIfNoEntry: false, bigint: true })
+  const a = stat(first), b = stat(second)
+  return a && b && a.dev === b.dev && a.ino === b.ino
 }
 
 class Servers {
@@ -30,11 +46,12 @@ class Servers {
     if (this.active.has(id)) return
     const { env, extensions } = this.profiles.get(id)
     const port = portNumber(env.PORT)
-    const file = /\.db$/i.test(env.DB_FOLDER) ? env.DB_FOLDER : path.join(env.DB_FOLDER, id + '.db')
-    const database = canonicalPath(file)
+    const uid = env.APP_UID === undefined ? id : (env.APP_UID || env.APP_NAME || id)
+    const database = canonicalPath(eventDatabase(env.DB_FOLDER, uid))
+    if (!/\.db$/i.test(database)) throw new Error('Choose a database link that points to a .db file.')
     for (const server of this.active.values()) {
       if (server.port === port) throw new Error('Another server already uses this port.')
-      if (server.database === database) throw new Error('Another server already uses this database.')
+      if (sameDatabase(server.database, database)) throw new Error('Another server already uses this database.')
     }
     const token = randomUUID()
     const { paths, missing } = this.extensions.resolve(extensions)
@@ -45,7 +62,7 @@ class Servers {
     fs.mkdirSync(temp, { recursive: true })
     const child = this.spawnServer(path.join(cwd, 'bin', 'tournamenter.js'), [], {
       cwd, stdio: 'pipe', serviceName: 'Tournamenter ' + id,
-      env: { ...process.env, ...env, HOST: '0.0.0.0', PORT: String(port), APP_UID: id,
+      env: { ...process.env, ...env, HOST: '0.0.0.0', PORT: String(port), APP_UID: uid, DB_FOLDER: database,
         TMP_PATH: temp, NODE_ENV: 'production',
         TOURNAMENTER_INSTANCE_TOKEN: token, TOURNAMENTER_EXTENSIONS_JSON: JSON.stringify(paths) }
     })

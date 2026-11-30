@@ -30,12 +30,12 @@ async function launch() {
 }
 async function ready() {
   await page.getByRole('switch', { name: 'Start server' }).click()
-  await page.locator('.status.running').waitFor({ timeout: 65000 })
+  await page.locator('.status.running:visible').waitFor({ timeout: 65000 })
 }
 const base = 'http://127.0.0.1:' + port
 async function stop() {
   await page.getByRole('switch', { name: 'Start server' }).click()
-  await page.locator('.status.stopped').waitFor()
+  await page.locator('.status.stopped:visible').waitFor()
 }
 function packFixture() {
   const folder = path.join(profile, 'fixture source')
@@ -45,6 +45,36 @@ function packFixture() {
   const npm = path.dirname(createRequire(import.meta.url).resolve('npm/package.json'))
   execFileSync(process.execPath, [path.join(npm, 'bin', 'npm-cli.js'), 'pack', '--ignore-scripts', '--offline', '--pack-destination', profile], {cwd: folder})
   return path.join(profile, fixtureName + '-1.0.0.tgz')
+}
+
+async function checkLegacyEvent(team) {
+  await app.close()
+  app = undefined
+  const directory = path.join(profile, 'events')
+  const database = path.join(directory, 'original-event.db')
+  fs.mkdirSync(directory)
+  fs.copyFileSync(path.join(profile, 'smoke.db'), database)
+  const definitions = path.join(profile, 'FileModels', 'servers')
+  const writeProfile = (id, env) => fs.writeFileSync(path.join(definitions, id + '.json'), JSON.stringify({env, extensions:{}}))
+  writeProfile('legacy', { APP_UID:'original-event', DB_FOLDER:directory, PORT:port })
+  writeProfile('same-database', { DB_FOLDER:database, PORT:port === 65535 ? port - 1 : port + 1 })
+  await launch()
+  await page.getByRole('button', { name: /legacy Port/ }).click()
+  await ready()
+  assert.equal((await (await fetch(base + '/teams/' + team.id)).json()).name, team.name)
+  await page.getByRole('button', { name: /same-database Port/ }).click()
+  await page.getByRole('switch', { name: 'Start server' }).click()
+  await page.getByRole('alert').filter({ hasText:'Another server already uses this database' }).waitFor()
+  const response = await fetch(base + '/teams', {method:'POST', headers:{'content-type':'application/json'},
+    body:JSON.stringify({name:'Legacy event update'})})
+  assert.ok(response.ok)
+  const added = await response.json()
+  await page.getByRole('button', { name: /legacy Port/ }).click()
+  await stop()
+  await ready()
+  assert.equal((await (await fetch(base + '/teams/' + added.id)).json()).name, 'Legacy event update')
+  await stop()
+  assert.equal(fs.existsSync(path.join(directory, 'legacy.db')), false)
 }
 try {
   await launch()
@@ -123,7 +153,8 @@ try {
   await ready()
   assert.equal((await fetch(base+'/fixture-status')).status,404)
   await stop()
-  console.log('Desktop smoke passed: clean offline server, persistent event, optional package installed, enabled and removed.')
+  await checkLegacyEvent(team)
+  console.log('Desktop smoke passed: clean offline server, optional package, legacy event persistence and shared database protection.')
 } catch (err) {
   if (page && !page.isClosed()) {
     console.error(await page.locator('body').innerText().catch(() => 'Dashboard unavailable'))

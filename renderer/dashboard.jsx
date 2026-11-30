@@ -90,7 +90,9 @@ function Server({ server, extensions, extensionsBusy, addresses, run }) {
       <div className="row"><div className="wide">{field('Admin Password', 'PASSWORD', show ? 'text' : 'password')}</div>
         <label className="check"><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)}/>Show password</label></div>
       <div className="row">{field('Application Logo Path', 'APP_LOGO')}<button disabled={!stopped} onClick={() => select('logo', 'APP_LOGO')}><Icon path={mdiFileImage}/> Select</button></div>
-      <div className="row">{field('Database folder path', 'DB_FOLDER')}<button disabled={!stopped} onClick={() => select('database', 'DB_FOLDER')}><Icon path={mdiDatabase}/> Select</button></div>
+      <div className="row">{field('Database file or folder', 'DB_FOLDER')}
+        <button disabled={!stopped} onClick={() => select('database', 'DB_FOLDER')}><Icon path={mdiDatabase}/> Folder</button>
+        <button disabled={!stopped} onClick={() => select('databaseFile', 'DB_FOLDER')}>File</button></div>
       <h5>Use Extensions</h5>{[...installed, ...missing].map(name => <label className="toggle" key={name}>
         <input type="checkbox" role="switch" disabled={!stopped} checked={Boolean(data.extensions[name])}
           onChange={e => setEdit({ ...data, extensions: { ...data.extensions, [name]: e.target.checked } })}/>{name}{!installed.has(name) && ' (not installed)'}</label>)}

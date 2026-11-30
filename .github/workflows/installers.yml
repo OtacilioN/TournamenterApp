@@ -55,6 +55,9 @@ jobs:
       - run: npm test
       - run: npm run stage
       - run: npm run dist
+        env:
+          # The macOS test build uses the local ad hoc identity and needs no secrets.
+          CSC_FOR_PULL_REQUEST: 'true'
       - name: Install and exercise the Windows setup
         if: runner.os == 'Windows'
         shell: pwsh

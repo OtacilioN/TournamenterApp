@@ -82,6 +82,7 @@ test('an independently packaged OBR installs, updates from the same source and u
   fs.mkdirSync(source)
   const name = 'tournamenter-obr', version = '99.0.0-qa.1'
   fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name, version }))
+  fs.writeFileSync(path.join(source, 'index.js'), "module.exports = { source: 'operator fork' }")
   const previous = { npm_config_offline: process.env.npm_config_offline, npm_config_cache: process.env.npm_config_cache }
   Object.assign(process.env, { npm_config_offline: 'true', npm_config_cache: path.join(root, 'cache') })
   t.after(() => {
@@ -94,6 +95,8 @@ test('an independently packaged OBR installs, updates from the same source and u
     '--ignore-scripts', '--json', '--pack-destination', root], {cwd: source, encoding: 'utf8'})
   await extensions.run('install', path.join(root, JSON.parse(packed)[0].filename))
   assert.deepEqual(extensions.list().map(pkg => [pkg.name, pkg.version]), [[name, version]])
+  const { paths } = extensions.resolve({ [name]:true })
+  assert.deepEqual(require(paths[0]), { source:'operator fork' })
   const manifest = () => JSON.parse(fs.readFileSync(path.join(extensions.root, 'package.json'), 'utf8'))
   const recorded = manifest().dependencies[name]
   assert.match(recorded, /^file:/)
@@ -150,4 +153,45 @@ test('an unreadable legacy definition keeps its original bytes and other servers
   assert.ok(profiles.inspect('interrupted').error)
   assert.equal(profiles.create('new'), 'new')
   assert.equal(fs.readFileSync(file, 'utf8'), '{"env":')
+})
+
+test('a legacy directory and an explicit file lock the database actually passed to the core', async t => {
+  const { profiles, runtime, extensions, root } = setup(t)
+  const folder = path.join(root, 'archive.db')
+  const alias = path.join(root, 'archived-events')
+  fs.mkdirSync(folder)
+  fs.symlinkSync(folder, alias, 'junction')
+  const file = path.join(folder, 'original-uid.db')
+  fs.writeFileSync(file, '{"data":{},"schema":{},"counters":{}}')
+  const duplicate = path.join(folder, 'hard-link.db')
+  fs.linkSync(file, duplicate)
+  const profilesToTest = {
+    renamed: { APP_UID: 'original-uid', DB_FOLDER: folder, PORT: 4000 },
+    copy: { APP_UID: 'different-uid', DB_FOLDER: path.join(alias, 'original-uid.db'), PORT: 4001 },
+    linked: { DB_FOLDER: duplicate, PORT: 4002 }
+  }
+  for (const [id, env] of Object.entries(profilesToTest)) {
+    fs.writeFileSync(profiles.filename(id), JSON.stringify({ env, extensions: {} }))
+  }
+  const launches = []
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false }))
+  const servers = new Servers(profiles, extensions, runtime, (_entry, _args, options) => {
+    launches.push(options.env)
+    const child = new EventEmitter()
+    child.postMessage = () => queueMicrotask(() => child.emit('exit', 0))
+    return child
+  }, () => {})
+  t.after(() => servers.stopAll())
+  servers.start('renamed')
+  assert.equal(launches[0].APP_UID, 'original-uid')
+  assert.equal(launches[0].DB_FOLDER, fs.realpathSync.native(file))
+  assert.throws(() => servers.start('copy'), /already uses this database/)
+  assert.throws(() => servers.start('linked'), /already uses this database/)
+  await servers.stop('renamed')
+  servers.start('copy')
+  assert.equal(launches[1].APP_UID, 'different-uid')
+  assert.equal(fs.realpathSync(launches[1].DB_FOLDER), fs.realpathSync(file))
+  assert.throws(() => servers.start('renamed'), /already uses this database/)
+  assert.equal(profiles.get('renamed').env.DB_FOLDER, folder)
+  assert.equal(fs.existsSync(path.join(folder, 'renamed.db')), false)
 })
