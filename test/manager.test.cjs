@@ -190,7 +190,7 @@ test('a legacy directory and an explicit file lock the database actually passed 
   await servers.stop('renamed')
   servers.start('copy')
   assert.equal(launches[1].APP_UID, 'different-uid')
-  assert.equal(fs.realpathSync(launches[1].DB_FOLDER), fs.realpathSync(file))
+  assert.equal(launches[1].DB_FOLDER, fs.realpathSync.native(file))
   assert.throws(() => servers.start('renamed'), /already uses this database/)
   assert.equal(profiles.get('renamed').env.DB_FOLDER, folder)
   assert.equal(fs.existsSync(path.join(folder, 'renamed.db')), false)
