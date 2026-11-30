@@ -194,4 +194,24 @@ test('a legacy directory and an explicit file lock the database actually passed 
   assert.throws(() => servers.start('renamed'), /already uses this database/)
   assert.equal(profiles.get('renamed').env.DB_FOLDER, folder)
   assert.equal(fs.existsSync(path.join(folder, 'renamed.db')), false)
+  await servers.stop('copy')
+
+  // The core creates an event file on its first write, after startup. Profiles
+  // must already agree on database identity before either event writes data.
+  const freshFolder = path.join(folder, 'new events')
+  const upper = path.join(freshFolder, 'Evento.db'), lower = path.join(freshFolder, 'evento.db')
+  for (const [id, db] of [['renamed', upper], ['copy', lower]]) {
+    const edit = profiles.get(id)
+    edit.env.DB_FOLDER = db
+    profiles.save(id, edit)
+  }
+  servers.start('renamed')
+  assert.deepEqual(fs.readdirSync(freshFolder), [])
+  if (fs.existsSync(path.join(folder, 'ORIGINAL-UID.DB'))) {
+    assert.throws(() => servers.start('copy'), /already uses this database/)
+  } else {
+    servers.start('copy')
+    assert.equal(servers.status('copy'), 'Starting')
+  }
+  assert.deepEqual(fs.readdirSync(freshFolder), [])
 })

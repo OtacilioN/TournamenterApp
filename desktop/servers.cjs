@@ -22,10 +22,20 @@ function eventDatabase(location, uid) {
 }
 
 function sameDatabase(first, second) {
-  if (first === second || (process.platform === 'win32' && first.toLowerCase() === second.toLowerCase())) return true
+  if (first === second) return true
   const stat = file => fs.statSync(file, { throwIfNoEntry: false, bigint: true })
+  const sameEntry = (a, b) => Boolean(a && b && a.dev === b.dev && a.ino === b.ino)
   const a = stat(first), b = stat(second)
-  return a && b && a.dev === b.dev && a.ino === b.ino
+  if (a && b) return sameEntry(a, b)
+  const directory = path.dirname(first)
+  if (!sameEntry(stat(directory), stat(path.dirname(second)))) return false
+  // An empty event has no inode yet. Ask this filesystem how it compares the
+  // two names, including case and Unicode, without touching either event file.
+  const scratch = fs.mkdtempSync(path.join(directory, '.tournamenter-path-'))
+  try {
+    fs.mkdirSync(path.join(scratch, path.basename(first)))
+    return fs.existsSync(path.join(scratch, path.basename(second)))
+  } finally { fs.rmSync(scratch, { recursive: true, force: true }) }
 }
 
 class Servers {
@@ -59,6 +69,7 @@ class Servers {
     const cwd = path.join(this.runtime, 'core')
     const server = { status: 'Starting', port, database, retries }
     const temp = path.join(this.profiles.userData, 'tmp', id)
+    fs.mkdirSync(path.dirname(database), { recursive: true })
     fs.mkdirSync(temp, { recursive: true })
     const child = this.spawnServer(path.join(cwd, 'bin', 'tournamenter.js'), [], {
       cwd, stdio: 'pipe', serviceName: 'Tournamenter ' + id,
