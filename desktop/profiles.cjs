@@ -50,7 +50,7 @@ class Profiles {
     while (used.has(port)) port++
     const data = { env: { APP_NAME: id, APP_LOGO: '', PASSWORD: '',
       DB_FOLDER: path.join(this.userData, id + '.db'), PORT: portNumber(port) },
-      extensions: { 'tournamenter-obr': true } }
+      extensions: {} }
     fs.writeFileSync(this.filename(id), JSON.stringify(data), { flag: 'wx', mode: 0o600 })
     return id
   }

@@ -5,10 +5,12 @@ import path from 'node:path'
 import net from 'node:net'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import { _electron as electron } from 'playwright-core'
 
 const executable = process.argv[2] && path.resolve(process.argv[2])
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tournamenter-smoke-'))
+const fixtureName = 'tournamenter-smoke-extension'
 const socket = net.createServer()
 socket.listen(0, '127.0.0.1')
 await once(socket, 'listening')
@@ -31,8 +33,27 @@ async function ready() {
   await page.locator('.status.running').waitFor({ timeout: 65000 })
 }
 const base = 'http://127.0.0.1:' + port
+async function stop() {
+  await page.getByRole('switch', { name: 'Start server' }).click()
+  await page.locator('.status.stopped').waitFor()
+}
+function packFixture() {
+  const folder = path.join(profile, 'fixture source')
+  fs.mkdirSync(folder)
+  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name:fixtureName, version:'1.0.0', main:'index.js' }))
+  fs.writeFileSync(path.join(folder, 'index.js'), "module.exports = { initialize({server}) { server.get('/fixture-status', (req, res) => res.json({ active: true })) } }")
+  const npm = path.dirname(createRequire(import.meta.url).resolve('npm/package.json'))
+  execFileSync(process.execPath, [path.join(npm, 'bin', 'npm-cli.js'), 'pack', '--ignore-scripts', '--offline', '--pack-destination', profile], {cwd: folder})
+  return path.join(profile, fixtureName + '-1.0.0.tgz')
+}
 try {
   await launch()
+  const runtime = executable
+    ? path.join(await app.evaluate(() => process.resourcesPath), 'runtime')
+    : path.resolve(import.meta.dirname, '../runtime-local')
+  assert.deepEqual(fs.readdirSync(runtime).sort(), ['core', 'npm'], 'Installer must contain only the server and npm')
+  assert.ok(!fs.existsSync(path.join(runtime, 'core', 'node_modules', 'tournamenter-obr')))
+  assert.deepEqual(await page.evaluate(async () => (await window.tournamenter.snapshot()).extensions), [])
   await page.getByText('Servers', { exact: true }).click()
   await page.getByRole('button', { name: 'New Server' }).click()
   await page.getByRole('textbox', { name: 'ID', exact: true }).fill('smoke')
@@ -45,8 +66,9 @@ try {
   assert.equal(health.status, 'ok')
   const ui = await (await fetch(base + '/api/ui')).json()
   assert.equal(ui.appName, 'Offline smoke')
-  assert.ok(ui.evaluateMethodsNames.includes('resgate2026nacional'), 'Bundled OBR sorter is registered')
-  for (const url of ['/teams/manage', '/tournamenter-obr/']) {
+  assert.ok(!ui.evaluateMethodsNames.includes('resgate2026nacional'))
+  assert.equal((await fetch(base + '/tournamenter-obr/')).status, 404)
+  for (const url of ['/', '/teams/manage']) {
     const response = await fetch(base + url)
     assert.ok(response.ok, url + ': ' + response.status)
     const html = await response.text()
@@ -70,9 +92,35 @@ try {
   await ready()
   const record = await (await fetch(base + '/teams/' + team.id)).json()
   assert.equal(record.name, 'Persistence smoke')
-  await page.getByRole('switch', { name: 'Start server' }).click()
-  await page.locator('.status.stopped').waitFor()
-  console.log('Desktop smoke passed: created, configured, started, restarted and stopped with bundled OBR and persistent data.')
+  await stop()
+
+  await page.getByRole('button', {name:'Configure'}).click()
+  await page.getByLabel('npm package, GitHub URL or .tgz path').fill(packFixture())
+  await page.getByRole('button', {name:'Install', exact:true}).click()
+  const card = page.locator('article.extension').filter({hasText: fixtureName})
+  await card.waitFor()
+  await page.getByRole('button', { name: /smoke Port/ }).click()
+  const enabled = page.getByRole('switch', {name:fixtureName, exact:true})
+  assert.equal(await enabled.isChecked(), false)
+  await enabled.check()
+  await page.getByRole('button', {name:'Save', exact:true}).click()
+  await ready()
+  assert.deepEqual(await (await fetch(base+'/fixture-status')).json(), {active:true})
+  await stop()
+  await page.getByRole('button', {name:'Configure'}).click()
+  await card.getByRole('button',{name:'Uninstall'}).click()
+  await card.waitFor({state:'detached'})
+  await page.getByRole('button', {name:/smoke Port/}).click()
+  const missing = page.getByRole('switch', {name:fixtureName + ' (not installed)'})
+  assert.equal(await missing.isChecked(), true)
+  assert.equal(await page.getByRole('switch',{name:'Start server'}).isDisabled(), true)
+  await missing.uncheck()
+  await page.getByRole('button', {name:'Save', exact:true}).click()
+  await missing.waitFor({state:'detached'})
+  await ready()
+  assert.equal((await fetch(base+'/fixture-status')).status,404)
+  await stop()
+  console.log('Desktop smoke passed: clean offline server, persistent event, optional package installed, enabled and removed.')
 } catch (err) {
   if (page && !page.isClosed()) {
     console.error(await page.locator('body').innerText().catch(() => 'Dashboard unavailable'))

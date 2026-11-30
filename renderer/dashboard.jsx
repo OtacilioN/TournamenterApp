@@ -42,22 +42,29 @@ function ExtensionManager({ model, run }) {
   return <><div className="bar dark"><strong>Installed extensions: <small className="label">{model.extensions.length}</small></strong>
     {model.busy && <span>Executing command…</span>}</div><Logs lines={model.extensionLogs}/>
     <form className="install" onSubmit={e => { e.preventDefault(); execute('install', spec) }}>
-      <label className="field">Enter npm package name or GitHub URL<input value={spec} onChange={e => setSpec(e.target.value)}/></label>
+      <label className="field">npm package, GitHub URL or .tgz path<input value={spec} onChange={e => setSpec(e.target.value)}/></label>
+      <button type="button" disabled={model.busy} onClick={() => run(async () => {
+        const archive = await api.select('archive')
+        if (archive) setSpec(archive)
+      })}>Choose .tgz</button>
       <button className="raised primary" disabled={!spec.trim() || model.busy}>Install</button>
     </form>
     {model.extensions.map(ext => <article className="extension" key={ext.name}>
       <div><h3>{ext.name}</h3><p>{ext.description}</p>{ext.author && <small>by {ext.author}</small>}</div>
       <div className="extension-actions"><small className="version">v{ext.version}</small>
-        {ext.fixed ? <small>Included with Tournamenter</small> : <div>
-          <button className="raised primary" disabled={model.busy} onClick={() => execute('install', ext.name)}>Update</button>
+        <div>
+          <button className="raised primary" disabled={model.busy} onClick={() => execute('update', ext.name)}>Update</button>
           <button className="raised danger" disabled={model.busy} onClick={() => execute('uninstall', ext.name)}>Uninstall</button>
-        </div>}</div></article>)}</>
+        </div></div></article>)}</>
 }
 function Server({ server, extensions, addresses, run }) {
   const { id, config, status } = server
   const [edit, setEdit] = useState(null)
   const [show, setShow] = useState(false)
   const data = edit ?? config
+  const installed = new Set(extensions.map(ext => ext.name))
+  const missing = Object.keys(config.extensions).filter(name => config.extensions[name] && !installed.has(name))
+  const needsExtensions = missing.some(name => data.extensions[name])
   const running = status === 'Running'
   const stopped = status === 'Stopped'
   const busy = !stopped && !running
@@ -70,7 +77,7 @@ function Server({ server, extensions, addresses, run }) {
     <input type={type} disabled={!stopped} value={data.env[key] ?? ''} onChange={e => set(key, e.target.value)}/></label>
   const select = (kind, key) => run(async () => { const value = await api.select(kind); if (value) set(key, value) })
   return <><div className={'bar status ' + status.toLowerCase()}>
-    <label><input type="checkbox" role="switch" aria-label="Start server" checked={!stopped} disabled={busy || Boolean(dirty)}
+    <label><input type="checkbox" role="switch" aria-label="Start server" checked={!stopped} disabled={busy || Boolean(dirty) || (stopped && needsExtensions)}
       onChange={() => run(() => stopped ? api.start(id) : api.stop(id))}/>{status} {dirty && <small>(Save before running)</small>}</label>
     <span className="spacer"/>
     <Menu label={<>Open App <Icon path={mdiWeb}/></>} disabled={!running}>
@@ -83,9 +90,10 @@ function Server({ server, extensions, addresses, run }) {
         <label className="check"><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)}/>Show password</label></div>
       <div className="row">{field('Application Logo Path', 'APP_LOGO')}<button disabled={!stopped} onClick={() => select('logo', 'APP_LOGO')}><Icon path={mdiFileImage}/> Select</button></div>
       <div className="row">{field('Database folder path', 'DB_FOLDER')}<button disabled={!stopped} onClick={() => select('database', 'DB_FOLDER')}><Icon path={mdiDatabase}/> Select</button></div>
-      <h5>Use Extensions</h5>{extensions.map(ext => <label className="toggle" key={ext.name}>
-        <input type="checkbox" role="switch" disabled={!stopped} checked={Boolean(data.extensions[ext.name])}
-          onChange={e => setEdit({ ...data, extensions: { ...data.extensions, [ext.name]: e.target.checked } })}/>{ext.name}</label>)}
+      <h5>Use Extensions</h5>{[...installed, ...missing].map(name => <label className="toggle" key={name}>
+        <input type="checkbox" role="switch" disabled={!stopped} checked={Boolean(data.extensions[name])}
+          onChange={e => setEdit({ ...data, extensions: { ...data.extensions, [name]: e.target.checked } })}/>{name}{!installed.has(name) && ' (not installed)'}</label>)}
+      {needsExtensions && <p role="status">Install the missing extensions, or deselect them and save before starting the server.</p>}
       <div className="right"><button className="raised danger" disabled={!stopped} onClick={() => run(() => api.remove(id))}>Delete Server</button></div>
     </div></>
 }

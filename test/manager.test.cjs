@@ -4,6 +4,7 @@ const { EventEmitter } = require('node:events')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const { setTimeout: delay } = require('node:timers/promises')
 const { Profiles } = require('../desktop/profiles.cjs')
 const { Extensions } = require('../desktop/extensions.cjs')
@@ -14,8 +15,6 @@ function setup(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const profiles = new Profiles(root)
   const runtime = path.join(root, 'runtime')
-  fs.mkdirSync(path.join(runtime, 'obr'), { recursive: true })
-  fs.writeFileSync(path.join(runtime, 'obr', 'package.json'), JSON.stringify({ name: 'tournamenter-obr', version: '2' }))
   const extensions = new Extensions(root, runtime, () => {})
   return { profiles, runtime, extensions, root }
 }
@@ -40,12 +39,13 @@ test('old profile keeps its data location, custom settings and enabled extension
   assert.equal(fs.readFileSync(database, 'utf8'), 'keep')
 })
 
-test('new instances get unique ports, the bundled OBR and safe filenames', t => {
+test('new instances get unique ports, no extensions and safe filenames', t => {
   const { profiles, extensions } = setup(t)
   const a = profiles.create('A')
   const b = profiles.create('b')
   assert.notEqual(profiles.get(a).env.PORT, profiles.get(b).env.PORT)
-  assert.equal(extensions.paths(profiles.get(a).extensions).length, 1)
+  assert.deepEqual(extensions.list(), [])
+  assert.deepEqual(profiles.get(a).extensions, {})
   assert.throws(() => profiles.create('a'), /already/)
   assert.throws(() => profiles.create('../outside'))
   assert.throws(() => profiles.create('con'))
@@ -53,6 +53,55 @@ test('new instances get unique ports, the bundled OBR and safe filenames', t => 
   edit.env.PORT = 'not a port'
   assert.throws(() => profiles.save(a, edit))
   assert.equal(profiles.get(a).env.PORT, 3000)
+})
+
+test('user packages resolve by profile, including OBR, scoped names and missing legacy selections', t => {
+  const { extensions } = setup(t)
+  const modules = path.join(extensions.root, 'node_modules')
+  const direct = ['tournamenter-obr', '@example/timer', 'incomplete']
+  fs.writeFileSync(path.join(extensions.root, 'package.json'), JSON.stringify({
+    dependencies: Object.fromEntries(direct.map(name => [name, '1.0.0']))
+  }))
+  for (const name of [...direct, 'transitive']) {
+    const folder = path.join(modules, name)
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'package.json'), name === 'incomplete' ? '{' : JSON.stringify({name,version:'1.0.0'}))
+  }
+  assert.deepEqual(extensions.list().map(ext => ext.name).sort(), ['@example/timer','tournamenter-obr'])
+  assert.deepEqual(extensions.resolve({'tournamenter-obr':true,'@example/timer':false,missing:true,incomplete:true}), {
+    paths:[path.join(modules,'tournamenter-obr')], missing:['missing','incomplete']
+  })
+})
+
+test('an independently packaged OBR installs, updates from the same source and uninstalls offline', async t => {
+  const { root, runtime, extensions } = setup(t)
+  const npm = path.dirname(require.resolve('npm/package.json'))
+  fs.mkdirSync(runtime)
+  fs.symlinkSync(npm, path.join(runtime, 'npm'), 'junction')
+  const source = path.join(root, 'local package')
+  fs.mkdirSync(source)
+  const name = 'tournamenter-obr', version = '99.0.0-qa.1'
+  fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name, version }))
+  const previous = { npm_config_offline: process.env.npm_config_offline, npm_config_cache: process.env.npm_config_cache }
+  Object.assign(process.env, { npm_config_offline: 'true', npm_config_cache: path.join(root, 'cache') })
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const packed = execFileSync(process.execPath, [path.join(npm, 'bin', 'npm-cli.js'), 'pack',
+    '--ignore-scripts', '--json', '--pack-destination', root], {cwd: source, encoding: 'utf8'})
+  await extensions.run('install', path.join(root, JSON.parse(packed)[0].filename))
+  assert.deepEqual(extensions.list().map(pkg => [pkg.name, pkg.version]), [[name, version]])
+  const manifest = () => JSON.parse(fs.readFileSync(path.join(extensions.root, 'package.json'), 'utf8'))
+  const recorded = manifest().dependencies[name]
+  assert.match(recorded, /^file:/)
+  await extensions.run('update', name)
+  assert.equal(manifest().dependencies[name], recorded)
+  assert.equal(extensions.list()[0].version, version)
+  await extensions.run('uninstall', name)
+  assert.deepEqual(extensions.list(), [])
 })
 
 test('server waits for its own health response and stops without restarting', async t => {
@@ -76,10 +125,17 @@ test('server waits for its own health response and stops without restarting', as
     child.kill = () => assert.fail('Expected graceful shutdown')
     return child
   }, () => {})
+  const selected = profiles.get('a')
+  selected.extensions = { unavailable: true }
+  profiles.save('a', selected)
+  assert.throws(() => servers.start('a'), /Install or deselect.*unavailable/)
+  assert.equal(launch, undefined)
+  selected.extensions.unavailable = false
+  profiles.save('a', selected)
   servers.start('a')
   assert.throws(() => servers.start('b'), /database/)
   assert.equal(servers.status('a'), 'Starting')
-  assert.deepEqual(JSON.parse(launch.env.TOURNAMENTER_EXTENSIONS_JSON), [path.join(runtime, 'obr')])
+  assert.deepEqual(JSON.parse(launch.env.TOURNAMENTER_EXTENSIONS_JSON), [])
   ownResponse = true
   await delay(300)
   assert.equal(servers.status('a'), 'Running')

@@ -38,12 +38,6 @@ jobs:
           ref: ${{ steps.sources.outputs.coreRevision }}
           path: Tournamenter
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ steps.sources.outputs.obrRepository }}
-          ref: ${{ steps.sources.outputs.obrRevision }}
-          path: tournamenter-obr
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -52,14 +46,8 @@ jobs:
             desktop/package-lock.json
             Tournamenter/package-lock.json
             Tournamenter/client/package-lock.json
-            tournamenter-obr/package-lock.json
       - name: Build Tournamenter and export its local client
         working-directory: Tournamenter
-        run: |
-          npm ci
-          npm run build
-      - name: Build OBR scorer assets
-        working-directory: tournamenter-obr
         run: |
           npm ci
           npm run build

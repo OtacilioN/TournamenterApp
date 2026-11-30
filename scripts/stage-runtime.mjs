@@ -7,33 +7,26 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const npm = path.dirname(createRequire(import.meta.url).resolve('npm/package.json'))
 const cli = path.join(npm, 'bin', 'npm-cli.js')
-const [core = '../Tournamenter', obr = '../tournamenter-obr'] = process.argv.slice(2)
+const core = path.resolve(process.argv[2] || '../Tournamenter')
 const stage = fs.mkdtempSync(path.join(root, '.runtime-build-'))
 const destination = path.join(root, 'runtime-local')
-function includePackage(name, source) {
-  const cwd = path.resolve(source)
-  const target = path.join(stage, name)
-  const result = execFileSync(process.execPath, [cli, 'pack', '--ignore-scripts', '--pack-destination', stage, '--json'], { cwd, encoding: 'utf8' })
+try {
+  const target = path.join(stage, 'core')
+  const result = execFileSync(process.execPath, [cli, 'pack', '--ignore-scripts', '--pack-destination', stage, '--json'], { cwd: core, encoding: 'utf8' })
   const archive = path.join(stage, JSON.parse(result)[0].filename)
   fs.mkdirSync(target)
   execFileSync('tar', ['-xf', archive, '-C', target, '--strip-components', '1'])
   fs.unlinkSync(archive)
-  fs.copyFileSync(path.join(cwd, 'package-lock.json'), path.join(target, 'package-lock.json'))
-  if (name === 'core') {
-    const client = path.join(target, 'client')
-    // The desktop runtime only serves the exported web application.
-    fs.rmSync(client, { recursive: true, force: true })
-    fs.cpSync(path.join(cwd, 'client', 'out'), path.join(client, 'out'), { recursive: true })
-  }
+  fs.copyFileSync(path.join(core, 'package-lock.json'), path.join(target, 'package-lock.json'))
+  const client = path.join(target, 'client')
+  // The desktop runtime only serves the exported web application.
+  fs.rmSync(client, { recursive: true, force: true })
+  fs.cpSync(path.join(core, 'client', 'out'), path.join(client, 'out'), { recursive: true })
   execFileSync(process.execPath, [cli, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
     cwd: target, stdio: 'inherit'
   })
-}
-try {
-  includePackage('core', core)
-  includePackage('obr', obr)
   fs.cpSync(npm, path.join(stage, 'npm'), { recursive: true, dereference: true })
-  // Replace the last complete bundle only after both runtime installs succeed.
+  // Replace previous runtime trees, including plugins packaged by older versions.
   const previous = path.join(stage, 'previous')
   if (fs.existsSync(destination)) fs.renameSync(destination, previous)
   try { fs.renameSync(stage, destination) }

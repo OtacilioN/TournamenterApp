@@ -75,14 +75,18 @@ function initialize() {
       return shell.openExternal('http://' + host + ':' + servers.active.get(id).port + '/')
     },
     select: async kind => {
-      if (!['logo', 'database'].includes(kind)) throw new Error('Invalid selection.')
-      const opts = kind === 'logo' ? { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg'] }] }
-        : { properties: ['openDirectory', 'createDirectory'] }
+      const choices = {
+        logo: { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg'] }] },
+        archive: { properties: ['openFile'], filters: [{ name: 'npm package', extensions: ['tgz'] }] },
+        database: { properties: ['openDirectory', 'createDirectory'] }
+      }
+      if (!Object.hasOwn(choices, kind)) throw new Error('Invalid selection.')
+      const opts = choices[kind]
       const result = await dialog.showOpenDialog(window, opts)
       return result.filePaths[0] ?? null
     },
     extensions: (action, spec) => {
-      if (!['install', 'uninstall'].includes(action) || typeof spec !== 'string') throw new Error('Invalid extension command.')
+      if (!['install', 'update', 'uninstall'].includes(action) || typeof spec !== 'string') throw new Error('Invalid extension command.')
       if (servers.active.size) throw new Error('Stop the servers before modifying installed extensions.')
       return extensions.run(action, spec.trim())
     },

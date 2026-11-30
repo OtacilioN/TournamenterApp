@@ -37,7 +37,8 @@ class Servers {
       if (server.database === database) throw new Error('Another server already uses this database.')
     }
     const token = randomUUID()
-    const paths = this.extensions.paths(extensions)
+    const { paths, missing } = this.extensions.resolve(extensions)
+    if (missing.length) throw new Error('Install or deselect the missing extensions before starting: ' + missing.join(', '))
     const cwd = path.join(this.runtime, 'core')
     const server = { status: 'Starting', port, database, retries }
     const temp = path.join(this.profiles.userData, 'tmp', id)
