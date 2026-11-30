@@ -57,7 +57,7 @@ function ExtensionManager({ model, run }) {
           <button className="raised danger" disabled={model.busy} onClick={() => execute('uninstall', ext.name)}>Uninstall</button>
         </div></div></article>)}</>
 }
-function Server({ server, extensions, addresses, run }) {
+function Server({ server, extensions, extensionsBusy, addresses, run }) {
   const { id, config, status } = server
   const [edit, setEdit] = useState(null)
   const [show, setShow] = useState(false)
@@ -77,8 +77,9 @@ function Server({ server, extensions, addresses, run }) {
     <input type={type} disabled={!stopped} value={data.env[key] ?? ''} onChange={e => set(key, e.target.value)}/></label>
   const select = (kind, key) => run(async () => { const value = await api.select(kind); if (value) set(key, value) })
   return <><div className={'bar status ' + status.toLowerCase()}>
-    <label><input type="checkbox" role="switch" aria-label="Start server" checked={!stopped} disabled={busy || Boolean(dirty) || (stopped && needsExtensions)}
-      onChange={() => run(() => stopped ? api.start(id) : api.stop(id))}/>{status} {dirty && <small>(Save before running)</small>}</label>
+    <label><input type="checkbox" role="switch" aria-label="Start server" checked={!stopped} disabled={busy || Boolean(dirty) || (stopped && (needsExtensions || extensionsBusy))}
+      onChange={() => run(() => stopped ? api.start(id) : api.stop(id))}/>{status} {dirty && <small>(Save before running)</small>}
+      {stopped && extensionsBusy && <small>(Waiting for the extension command to finish)</small>}</label>
     <span className="spacer"/>
     <Menu label={<>Open App <Icon path={mdiWeb}/></>} disabled={!running}>
       {addresses.map(host => <button key={host} onClick={() => run(() => api.open(id, host))}>{host}:{config.env.PORT}</button>)}</Menu>
@@ -131,7 +132,7 @@ function Dashboard() {
   return <>
     <header><div className="brand"><img alt="" src="assets/app-icon.svg"/>Tournamenter</div>
       <Menu label="Servers"><button onClick={() => modal.current.showModal()}>New Server</button>
-        <hr/><button onClick={() => run(() => all('start'))}>Start all servers</button><button onClick={() => run(() => all('stop'))}>Stop all servers</button></Menu>
+        <hr/><button disabled={!model || model.busy} onClick={() => run(() => all('start'))}>Start all servers</button><button onClick={() => run(() => all('stop'))}>Stop all servers</button></Menu>
       <Menu label="Developer">{Object.entries({ tools: 'Open Developer Tools', data: 'Open AppData Folder', extensions: 'Open Extensions Folder', reload: 'Reload Window' })
         .map(([key, text]) => <button key={key} onClick={() => run(() => api.developer(key))}>{text}</button>)}</Menu>
       <span className="spacer"/><Menu label={<span aria-label="Menu"><Icon path={mdiDotsVertical}/></span>}><button onClick={() => run(() => api.project('releases'))}>Check for updates</button></Menu>
@@ -144,7 +145,7 @@ function Dashboard() {
         <section className="page" key={s.id} hidden={selected !== serverTab(s.id)}>
           {s.error ? <div className="settings"><p role="alert">Could not read this server definition: {s.error}</p>
             <button onClick={() => run(() => api.developer('data'))}>Open AppData Folder</button></div> :
-            <Server server={s} extensions={model.extensions} addresses={model.addresses} run={run}/>}</section>)}</div>
+            <Server server={s} extensions={model.extensions} extensionsBusy={model.busy} addresses={model.addresses} run={run}/>}</section>)}</div>
       <aside><Panel title="Extensions" icon={mdiPuzzle}><div className="side-row">Installed: <small className="label">{model.extensions.length}</small>
         <span className="spacer"/><button className="text-primary" onClick={() => open(EXTENSIONS)}>Configure</button></div>
         {model.extensions.map(ext => <div className="side-row" key={ext.name}><div><b>{ext.name}</b><p>{ext.description}</p></div>
